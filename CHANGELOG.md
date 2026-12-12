@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **XLSX inline strings were read as empty.** Cells stored as `t="inlineStr"` (text in
+  `<is><t>`, including rich-text runs) came back as `null`, so files written by openpyxl,
+  Google Sheets and many exporters showed no headers ("0/N matched") until re-saved in Excel.
+  The reader now reads inline strings; phonetic hints (`<rPh>`) are skipped.
+
 ## [1.3.0] - 2026-11-21
 
 ### Added

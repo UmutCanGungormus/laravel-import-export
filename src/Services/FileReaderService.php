@@ -320,6 +320,11 @@ class FileReaderService
         $cellStyleIdx = null;
         $inV = false;
         $vBuffer = '';
+        // Inline strings (t="inlineStr"): text lives in <is><t>…</t></is> or rich-text runs <is><r><t>…</t></r></is>
+        // instead of <v> + sharedStrings.xml. openpyxl, Google Sheets and many exporters write them.
+        $inIs = false;
+        $inIsT = false;
+        $inRph = false;
 
         while ($reader->read()) {
             $nodeType = $reader->nodeType;
@@ -350,6 +355,9 @@ class FileReaderService
                     $inCell = true;
                     $vBuffer = '';
                     $inV = false;
+                    $inIs = false;
+                    $inIsT = false;
+                    $inRph = false;
 
                     preg_match('/^([A-Z]+)/', $ref, $m);
                     $cellColIdx = $this->columnLetterToIndex($m[1] ?? 'A');
@@ -388,6 +396,37 @@ class FileReaderService
                     $vBuffer .= $reader->value;
                     break;
 
+                case $nodeType === \XMLReader::ELEMENT && $nodeName === 'is' && $inCell:
+                    $inIs = ! $reader->isEmptyElement;
+                    $vBuffer = '';
+                    break;
+
+                case $nodeType === \XMLReader::END_ELEMENT && $nodeName === 'is':
+                    $inIs = false;
+                    break;
+
+                case $nodeType === \XMLReader::ELEMENT && $nodeName === 'rPh' && $inIs:
+                    // Phonetic hints are not part of the cell text.
+                    $inRph = ! $reader->isEmptyElement;
+                    break;
+
+                case $nodeType === \XMLReader::END_ELEMENT && $nodeName === 'rPh':
+                    $inRph = false;
+                    break;
+
+                case $nodeType === \XMLReader::ELEMENT && $nodeName === 't' && $inIs && ! $inRph:
+                    $inIsT = ! $reader->isEmptyElement;
+                    break;
+
+                case $nodeType === \XMLReader::END_ELEMENT && $nodeName === 't':
+                    $inIsT = false;
+                    break;
+
+                case ($nodeType === \XMLReader::TEXT || $nodeType === \XMLReader::SIGNIFICANT_WHITESPACE
+                        || $nodeType === \XMLReader::CDATA) && $inIsT:
+                    $vBuffer .= $reader->value;
+                    break;
+
                 case $nodeType === \XMLReader::END_ELEMENT && $nodeName === 'v':
                     $inV = false;
                     break;
@@ -412,7 +451,7 @@ class FileReaderService
             's' => $sharedStrings[(int) $rawValue] ?? null,
             'b' => (bool) (int) $rawValue,
             'e' => null,
-            'str' => $rawValue,
+            'str', 'inlineStr' => $rawValue,
             default => $this->resolveNumericCell($rawValue, $styleIdx, $xfNumFmtIds, $customNumFmts, $date1904),
         };
     }
